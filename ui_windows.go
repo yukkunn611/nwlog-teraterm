@@ -364,10 +364,20 @@ func (u *winUI) onRequest(req *edge.ICoreWebView2WebResourceRequest, args *edge.
 	}
 	hdr := http.Header{}
 	if h, err := req.GetHeaders(); err == nil && h != nil {
-		for _, k := range []string{"X-Token", "Content-Type", "Accept"} {
-			if v, err := h.GetHeader(k); err == nil && v != "" {
-				hdr.Set(k, v)
+		if it, err := h.GetIterator(); err == nil && it != nil {
+			for {
+				ok, err := it.HasCurrentHeader()
+				if err != nil || !ok {
+					break
+				}
+				if k, v, err := it.GetCurrentHeader(); err == nil {
+					hdr.Add(k, v)
+				}
+				if more, err := it.MoveNext(); err != nil || !more {
+					break
+				}
 			}
+			it.Release()
 		}
 		h.Release()
 	}

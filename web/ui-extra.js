@@ -128,6 +128,7 @@ function notesHTML(md) {
   let list = false;
   String(md || '').split(/\r?\n/).forEach(line => {
     const t = line.trim();
+    if (t.startsWith('>')) return; // ダウンロードの案内（リリース画面向け）は更新のお知らせには出さない
     const li = /^[-*・]\s*(.+)$/.exec(t);
     if (li) { if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${esc(li[1])}</li>`); return; }
     if (list) { out.push('</ul>'); list = false; }
@@ -139,6 +140,13 @@ function notesHTML(md) {
   return out.join('');
 }
 
+// そのリリースの配布用 zip（nwlog-teraterm_v1.2.3.zip）
+function relZip(r) {
+  const v = verParse(r.tag_name);
+  if (!v) return null;
+  return (r.assets || []).find(a => a.name === S.info.assetZipPrefix + v.join('.') + '.zip' && (!a.state || a.state === 'uploaded')) || null;
+}
+
 let updateChecking = false;
 async function checkUpdate(manual) {
   if (updateChecking) return;
@@ -146,8 +154,8 @@ async function checkUpdate(manual) {
   try {
     const cur = verParse(S.version);
     const rels = (await fetchReleases() || [])
-      // 公開直後でEXEの添付が終わっていないReleaseは、まだ出ていない扱いにする
-      .filter(r => !r.draft && !r.prerelease && verParse(r.tag_name) && (r.assets || []).some(a => a.name === S.info.assetExe))
+      // 公開直後で zip の添付が終わっていないReleaseは、まだ出ていない扱いにする
+      .filter(r => !r.draft && !r.prerelease && verParse(r.tag_name) && relZip(r))
       .map(r => Object.assign(r, { v: verParse(r.tag_name) }))
       .sort((a, b) => verCmp(b.v, a.v));
     const latest = rels[0];
@@ -191,9 +199,10 @@ function showUpdate(latest, ver, newer) {
 
 async function applyUpdate(rel, ver) {
   if (running()) { toast('ログ取得の実行中は更新できません。終わってからもう一度お試しください。', 'ng'); return; }
-  const exe = (rel.assets || []).find(a => a.name === S.info.assetExe);
-  const sha = (rel.assets || []).find(a => a.name === S.info.assetSha256);
-  if (!exe || !sha) { updateFailed(rel, 'リリースに更新用のファイルが見つかりませんでした'); return; }
+  const zip = relZip(rel);
+  if (!zip) { updateFailed(rel, 'リリースに更新用のファイルが見つかりませんでした'); return; }
+  // GitHub が添付ファイルごとに付けている SHA-256。ダウンロードした zip が壊れていないかの確認に使う
+  const digest = zip.digest || '';
   const m = modal({
     title: '更新しています', sticky: true,
     body: `<div class="upd-progress"><span class="spin"></span><div><b>v${esc(ver)} をダウンロードしています…</b><p class="note">完了すると自動で再起動します。このまましばらくお待ちください。</p></div></div>`,
@@ -202,7 +211,7 @@ async function applyUpdate(rel, ver) {
   let firstErr = '';
   try {
     // 1) アプリ側でダウンロード（Windowsのプロキシ設定を使う）
-    await api('update/apply', { exeUrl: exe.browser_download_url, shaUrl: sha.browser_download_url });
+    await api('update/apply', { zipUrl: zip.browser_download_url, digest });
   } catch (e) {
     firstErr = e.message;
     try {
@@ -212,9 +221,8 @@ async function applyUpdate(rel, ver) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r;
       };
-      const shaText = (await (await get(sha)).text()).trim();
-      const blob = await (await get(exe)).arrayBuffer();
-      const r = await fetch('/api/update/apply-bytes', { method: 'POST', headers: { 'X-Token': TOKEN, 'X-Sha256': shaText }, body: blob });
+      const blob = await (await get(zip)).arrayBuffer();
+      const r = await fetch('/api/update/apply-bytes', { method: 'POST', headers: { 'X-Token': TOKEN, 'X-Digest': digest }, body: blob });
       const j = await r.json();
       if (!j.ok) throw new Error(j.error);
     } catch (e2) {
@@ -230,7 +238,7 @@ async function applyUpdate(rel, ver) {
 function updateFailed(rel, msg) {
   modal({
     title: '自動更新できませんでした',
-    body: `<p>${esc(msg)}</p><p>お手数ですが、ダウンロードページから新しいEXEを取得し、いまのEXEと置き換えてください。data フォルダはそのまま使えます。</p>`,
+    body: `<p>${esc(msg)}</p><p>お手数ですが、ダウンロードページから zip を取得し、中のEXEでいまのEXEを置き換えてください。data フォルダはそのまま使えます。</p>`,
     buttons: [
       { label: '閉じる' },
       { label: 'ダウンロードページを開く', cls: 'primary', onClick: () => { api('open-url', { url: rel.html_url || S.info.releasePage }).catch(e => toast(e.message, 'ng')); } },

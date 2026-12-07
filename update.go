@@ -1,10 +1,14 @@
 package main
 
 // 更新の確認と自動更新
-// 新しい版は GitHub Releases に置く。確認自体は画面(Edge)側から行い、社内プロキシ経由でも通るようにしている。
-// ここはその予備（画面側で確認できなかったとき）と、新しいEXEのダウンロード・差し替えを受け持つ
+// 新しい版は GitHub Releases に zip で置く（利用者が迷わないよう、添付は配布用の zip 1つだけ）。
+// 確認自体は画面側から行い、社内プロキシ経由でも通るようにしている。
+// ここはその予備（画面側で確認できなかったとき）と、zip のダウンロード・EXEの取り出し・差し替えを受け持つ。
+// zip が壊れていないかは、GitHub が添付ファイルごとに付けている SHA-256（API の digest）で確かめる
 
 import (
+	"archive/zip"
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -23,10 +27,11 @@ import (
 )
 
 const (
-	githubRepo  = "yukkunn611/nwlog-teraterm"
-	assetExe    = "nwlog-teraterm.exe"        // リリースに添付するEXEの名前（GitHubは日本語のファイル名を崩すため英字にしている）
-	assetSha256 = "nwlog-teraterm.exe.sha256" // 上のEXEのSHA-256（16進文字列）
-	maxExeSize  = 64 << 20
+	githubRepo = "yukkunn611/nwlog-teraterm"
+	// リリースに添付する zip の名前は「この接頭辞 + バージョン + .zip」（例: nwlog-teraterm_v1.4.0.zip）。
+	// GitHubは日本語のファイル名を崩すため英字にしている
+	assetZipPrefix = "nwlog-teraterm_v"
+	maxExeSize     = 64 << 20
 )
 
 type urlT = url.URL
@@ -107,20 +112,25 @@ func trustedAssetURL(u string) bool {
 		strings.HasPrefix(u, "https://api.github.com/repos/"+githubRepo+"/releases/assets/")
 }
 
-// ダウンロードしたEXEを検証して、実行中のEXEと差し替え、新しい方を起動する。
+// ダウンロードした zip を検証して中のEXEを取り出し、実行中のEXEと差し替えて、新しい方を起動する。
 // 実行中のEXEは削除できないが名前の変更はできるので、いったん .old に退避する
-func (a *App) applyUpdate(data []byte, wantSha string) error {
-	if len(data) < 1024 || data[0] != 'M' || data[1] != 'Z' {
-		return errors.New("ダウンロードしたファイルがWindowsの実行ファイルではありません")
-	}
-	wantSha = strings.ToLower(strings.TrimSpace(strings.Fields(wantSha + " x")[0]))
-	sum := sha256.Sum256(data)
-	got := hex.EncodeToString(sum[:])
-	if len(wantSha) != 64 {
+func (a *App) applyUpdate(zipData []byte, digest string) error {
+	// digest は "sha256:16進" の形（GitHub API の digest をそのまま受け取る）
+	want := strings.ToLower(strings.TrimSpace(digest))
+	want = strings.TrimPrefix(want, "sha256:")
+	if len(want) != 64 {
 		return errors.New("チェックサム(SHA-256)を取得できなかったため、安全のため更新を中止しました")
 	}
-	if got != wantSha {
+	sum := sha256.Sum256(zipData)
+	if hex.EncodeToString(sum[:]) != want {
 		return errors.New("ダウンロードしたファイルのチェックサムが一致しません（破損の可能性）")
+	}
+	data, err := exeFromZip(zipData)
+	if err != nil {
+		return err
+	}
+	if len(data) < 1024 || data[0] != 'M' || data[1] != 'Z' {
+		return errors.New("zip の中のファイルがWindowsの実行ファイルではありません")
 	}
 	if a.runner.isRunning() {
 		return errors.New("ログ取得の実行中は更新できません。終わってからもう一度お試しください")
@@ -159,6 +169,40 @@ func (a *App) applyUpdate(data []byte, wantSha string) error {
 		a.quit()
 	}()
 	return nil
+}
+
+// 配布用 zip から EXE を1つ取り出す。
+// zip 内の日本語のファイル名は Shift_JIS で入っているので、名前ではなく拡張子で探す
+func exeFromZip(b []byte) ([]byte, error) {
+	zr, err := zip.NewReader(bytes.NewReader(b), int64(len(b)))
+	if err != nil {
+		return nil, errors.New("ダウンロードした zip を開けません: " + err.Error())
+	}
+	var found *zip.File
+	for _, f := range zr.File {
+		if strings.HasSuffix(strings.ToLower(f.Name), ".exe") && !strings.Contains(f.Name, "/") {
+			if found != nil {
+				return nil, errors.New("zip の中にEXEが複数あります")
+			}
+			found = f
+		}
+	}
+	if found == nil {
+		return nil, errors.New("zip の中にEXEが見つかりません")
+	}
+	if found.UncompressedSize64 > maxExeSize {
+		return nil, errors.New("zip の中のEXEが大きすぎます")
+	}
+	rc, err := found.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(io.LimitReader(rc, maxExeSize+1)) // 読み終わりに zip のCRCも確かめられる
+	if err != nil {
+		return nil, errors.New("zip からEXEを取り出せません: " + err.Error())
+	}
+	return data, nil
 }
 
 // 更新後に起動されたときの後始末。古いプロセスが終わるのを待ってから、退避した .old を消す
@@ -221,25 +265,21 @@ func (a *App) updateRoutes(mux *http.ServeMux) {
 	// アプリ側でダウンロードして差し替える
 	a.post(mux, "/api/update/apply", func(body []byte) (any, error) {
 		var q struct {
-			ExeURL string
-			ShaURL string
+			ZipURL string
+			Digest string
 		}
 		json.Unmarshal(body, &q)
-		if !trustedAssetURL(q.ExeURL) || !trustedAssetURL(q.ShaURL) {
+		if !trustedAssetURL(q.ZipURL) {
 			return nil, errors.New("配布元のURLが正しくありません")
 		}
-		sha, err := httpGet(q.ShaURL, "application/octet-stream", 4096)
-		if err != nil {
-			return nil, errors.New("チェックサムを取得できませんでした: " + err.Error())
-		}
-		data, err := httpGet(q.ExeURL, "application/octet-stream", maxExeSize)
+		data, err := httpGet(q.ZipURL, "application/octet-stream", maxExeSize)
 		if err != nil {
 			return nil, errors.New("ダウンロードできませんでした: " + err.Error())
 		}
-		return nil, a.applyUpdate(data, string(sha))
+		return nil, a.applyUpdate(data, q.Digest)
 	})
 
-	// 画面(ブラウザ)側でダウンロードできた場合は、その中身を受け取って差し替える
+	// 画面側でダウンロードできた場合は、その中身(zip)を受け取って差し替える
 	mux.HandleFunc("/api/update/apply-bytes", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		reply := func(err error) {
@@ -262,6 +302,6 @@ func (a *App) updateRoutes(mux *http.ServeMux) {
 			reply(errors.New("ファイルが大きすぎます"))
 			return
 		}
-		reply(a.applyUpdate(data, r.Header.Get("X-Sha256")))
+		reply(a.applyUpdate(data, r.Header.Get("X-Digest")))
 	})
 }
