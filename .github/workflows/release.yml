@@ -1,7 +1,9 @@
 # Windows 用 EXE をビルドして GitHub Release に添付する。次のどちらでも動く。
 #   1) v から始まるタグ（例: v1.3.1）を git で push したとき → Release を新しく作る
 #   2) GitHub の画面で Release を公開したとき → その Release にファイルを添付し、説明を更新履歴で書き換える
-# アプリはこの Release を見て「新しいバージョンがあります」と知らせる。
+# アプリはこの Release を見て「新しいバージョンがあります」と知らせ、添付の zip から自動更新する。
+# 利用者が迷わないよう、添付するのは配布用の zip 1つだけにしている
+# （zip の検証には GitHub が添付ファイルごとに付ける SHA-256 を使うので、.sha256 ファイルは作らない）。
 name: release
 
 on:
@@ -49,22 +51,29 @@ jobs:
 
       - name: 配布物を作る
         run: |
-          sha256sum nwlog-teraterm.exe | cut -d' ' -f1 > nwlog-teraterm.exe.sha256
           mkdir pkg
           cp nwlog-teraterm.exe "pkg/NWログ取得マクロ（TeraTerm）.exe"
           cp README.md LICENSE TERMS.md pkg/
           # 日本語のファイル名がどの展開ソフトでも化けないように作る（詳しくは mkzip.py の説明）
           python3 .github/scripts/mkzip.py "nwlog-teraterm_v$VER.zip" pkg
-          # リリースノート（アプリの更新ポップアップにもこの内容が出る）
-          jq -r --arg v "$VER" '.[] | select(.version == $v) | .changes[] | "- " + .' web/changelog.json > notes.md
+          # リリースノート（アプリの更新ポップアップにもこの内容が出る。先頭の「>」の行はリリース画面向けの案内で、ポップアップには出さない）
+          {
+            echo "> **ダウンロードは下の Assets にある「nwlog-teraterm_v$VER.zip」です。** 展開して中のEXEを起動してください。（Source code は開発者向けです）"
+            echo
+            jq -r --arg v "$VER" '.[] | select(.version == $v) | .changes[] | "- " + .' web/changelog.json
+          } > notes.md
           cat notes.md
 
       - name: Release を作成（すでにあればファイルを添付して説明を更新）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          FILES=("nwlog-teraterm_v$VER.zip" nwlog-teraterm.exe nwlog-teraterm.exe.sha256)
+          FILES=("nwlog-teraterm_v$VER.zip")
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            # v1.3.x まで添付していたファイルが残っていたら消す
+            for old in nwlog-teraterm.exe nwlog-teraterm.exe.sha256; do
+              gh release delete-asset "$GITHUB_REF_NAME" "$old" --yes 2>/dev/null || true
+            done
             gh release upload "$GITHUB_REF_NAME" "${FILES[@]}" --clobber
             gh release edit "$GITHUB_REF_NAME" --title "v$VER" --notes-file notes.md
           else
