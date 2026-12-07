@@ -15,7 +15,7 @@
 |---|---|
 | OS | Windows 10 / 11（64bit） |
 | Tera Term | 4.x または 5.x（別途インストールが必要です。本ツールには同梱していません） |
-| ブラウザ | Microsoft Edge（無い場合は Google Chrome）※画面の表示に使います |
+| WebView2 ランタイム | 画面の表示に使います。Windows 10 / 11 には標準で入っています（無い場合は起動時に入手先を案内します） |
 
 Tera Term は [Tera Term Project](https://teratermproject.github.io/) から入手してください。
 
@@ -47,7 +47,7 @@ Tera Term は [Tera Term Project](https://teratermproject.github.io/) から入�
 
 ## 通信について
 
-画面はこの PC の中（127.0.0.1）だけで動作します。外部への通信は、更新の確認とダウンロードのための GitHub へのアクセスのみで、ホストリストや認証情報・ログを送ることはありません。更新の確認は詳細設定で OFF にできます。
+画面はアプリ自身のウィンドウの中で動作し、外部からの接続を受け付ける機能はありません。外部への通信は、更新の確認とダウンロードのための GitHub へのアクセスのみで、ホストリストや認証情報・ログを送ることはありません。更新の確認は詳細設定で OFF にできます。
 
 ## 不具合の報告・要望
 
@@ -79,7 +79,8 @@ go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --arch am
 
 | ファイル | 内容 |
 |---|---|
-| `main.go` | 起動、画面用の小さな Web サーバー（127.0.0.1 のみ） |
+| `main.go` | 起動と全体の組み立て |
+| `ui_windows.go` | アプリのウィンドウと、その中に埋め込む画面（WebView2）。画面からの呼び出しはEXEの中で直接処理する |
 | `api.go` | 画面から呼ばれる API |
 | `runner.go` | 取得ジョブの実行（並列制御・進捗監視・タイムアウト） |
 | `ttl.go` | 1 台ぶんの Tera Term マクロ（TTL）の生成 |
@@ -88,6 +89,7 @@ go run github.com/tc-hib/go-winres@v0.3.3 make --in winres/winres.json --arch am
 | `store.go` | 設定・プロファイル・コマンドセットの保存 |
 | `sys_windows.go` | Windows 固有の処理（文字コード、プロセス管理、ダイアログ、プロキシ） |
 | `web/` | 画面（HTML / CSS / JavaScript）。`changelog.json` が更新履歴の元データ |
+| `internal/` | 取り込んだ外部ライブラリ（WebView2 の呼び出し部品と golang.org/x/sys）。出典とライセンスは `internal/README.md` |
 
 ### リリース手順
 
@@ -105,6 +107,8 @@ GitHub Actions（`.github/workflows/release.yml`）が自動で EXE をビルド
 ## ライセンス
 
 [MIT License](LICENSE) © 2026 Yuki Kayamura
+
+同梱している外部ライブラリ（go-webview2: MIT License / golang.org/x/sys: BSD-3-Clause License）の出典とライセンスは [internal/README.md](internal/README.md) を参照してください。
 
 ## 商標
 

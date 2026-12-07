@@ -23,7 +23,7 @@ async function api(path, body) {
     headers: { 'X-Token': TOKEN, 'Content-Type': 'application/json' },
     body: JSON.stringify(body || {}),
   });
-  if (!r.ok) throw new Error('アプリ本体と通信できません（' + r.status + '）');
+  if (!r.ok) throw new Error('アプリ本体で処理できませんでした（' + r.status + '）');
   const j = await r.json();
   if (!j.ok) throw new Error(j.error || '不明なエラー');
   return j.data;
@@ -379,14 +379,25 @@ async function startRun(ids) {
   } catch (e) { toast(e.message, 'ng'); }
 }
 
+// 取得状況の受け取り。EXEに埋め込んだ画面(WebView2)ではEXEから直接送られてくる。
+// 開発用にブラウザで開いたとき(Windows以外)だけ、従来どおりサーバーからの配信を受ける
 function connectEvents() {
-  const es = new EventSource('/api/events?t=' + encodeURIComponent(TOKEN));
-  es.onmessage = ev => {
+  const onJob = job => {
     const prev = S.job, wasRun = running();
-    S.job = JSON.parse(ev.data);
+    S.job = job;
     renderStatus(); renderBar();
     if (wasRun && S.job && !S.job.running && prev && prev.seq === S.job.seq) onFinished();
   };
+  const wv = window.chrome && window.chrome.webview;
+  if (wv) {
+    let pushed = false;
+    wv.addEventListener('message', ev => { pushed = true; onJob(JSON.parse(ev.data)); });
+    // 開いた直後の状態を1回だけもらう（その間に届いた新しい状態があればそちらを優先）
+    api('job').then(j => { if (!pushed) onJob(j); }).catch(() => { });
+    return;
+  }
+  const es = new EventSource('/api/events?t=' + encodeURIComponent(TOKEN));
+  es.onmessage = ev => onJob(JSON.parse(ev.data));
 }
 
 function onFinished() {
@@ -883,6 +894,12 @@ function bindStatic() {
   };
   $('#exportCsv').onclick = async () => {
     try {
+      if (window.chrome && window.chrome.webview) {
+        // EXEの画面では「名前を付けて保存」で場所を選んでもらう
+        const d = await api('export-csv-save', S.profile);
+        if (d.path) toast('保存しました: ' + d.path, 'ok', 5000);
+        return;
+      }
       const r = await fetch('/api/export-csv', { method: 'POST', headers: { 'X-Token': TOKEN }, body: JSON.stringify(S.profile) });
       if (!r.ok) throw new Error('書き出しに失敗しました');
       const a = document.createElement('a');

@@ -5,6 +5,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -85,8 +86,10 @@ func (a *App) cmdSetMap() map[string]string {
 func (a *App) routes(mux *http.ServeMux) {
 	a.updateRoutes(mux)
 
-	mux.HandleFunc("/api/ping", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
-	mux.HandleFunc("/api/events", a.handleEvents)
+	// いまの取得状況（画面を開いた直後の1回分。以降の変化は画面へ送り込む）
+	a.post(mux, "/api/job", func(body []byte) (any, error) {
+		return a.runner.snapshot(), nil
+	})
 
 	// 起動時に画面が必要とするものを全部まとめて返す
 	a.post(mux, "/api/state", func(body []byte) (any, error) {
@@ -465,6 +468,21 @@ func (a *App) routes(mux *http.ServeMux) {
 		}
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Write(toCP932(hostsToCSV(p)))
+	})
+	// 「名前を付けて保存」ダイアログで場所を選んでCSVを書き出す
+	a.post(mux, "/api/export-csv-save", func(body []byte) (any, error) {
+		var p Profile
+		if err := json.Unmarshal(body, &p); err != nil {
+			return nil, err
+		}
+		path, err := pickSaveFile("ホスト一覧をCSVで保存", "host_list.csv")
+		if err != nil || path == "" {
+			return map[string]any{"path": ""}, err
+		}
+		if err := os.WriteFile(path, toCP932(hostsToCSV(p)), 0o644); err != nil {
+			return nil, fmt.Errorf("保存できませんでした: %v", err)
+		}
+		return map[string]any{"path": path}, nil
 	})
 }
 

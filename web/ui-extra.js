@@ -111,7 +111,7 @@ function verCmp(a, b) {
   return 0;
 }
 
-// GitHub のリリース一覧。まず画面(Edge)から取りに行き、だめならアプリ側から取る
+// GitHub のリリース一覧。まず画面(WebView2)から取りに行き、だめならアプリ側から取る
 async function fetchReleases() {
   try {
     const r = await fetch(S.info.releasesAPI, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
@@ -206,7 +206,7 @@ async function applyUpdate(rel, ver) {
   } catch (e) {
     firstErr = e.message;
     try {
-      // 2) 画面(Edge)側でダウンロードしてアプリに渡す（自動構成スクリプトのプロキシ環境向け）
+      // 2) 画面(WebView2)側でダウンロードしてアプリに渡す（自動構成スクリプトのプロキシ環境向け）
       const get = async a => {
         const r = await fetch(a.url, { headers: { Accept: 'application/octet-stream' } });
         if (!r.ok) throw new Error('HTTP ' + r.status);

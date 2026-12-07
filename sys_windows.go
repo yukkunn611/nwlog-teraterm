@@ -41,6 +41,7 @@ var (
 	pSHBrowseForFolderW       = shell32.NewProc("SHBrowseForFolderW")
 	pSHGetPathFromIDListW     = shell32.NewProc("SHGetPathFromIDListW")
 	pGetOpenFileNameW         = comdlg32.NewProc("GetOpenFileNameW")
+	pGetSaveFileNameW         = comdlg32.NewProc("GetSaveFileNameW")
 	pCoInitializeEx           = ole32.NewProc("CoInitializeEx")
 	pCoUninitialize           = ole32.NewProc("CoUninitialize")
 	pCoTaskMemFree            = ole32.NewProc("CoTaskMemFree")
@@ -200,9 +201,8 @@ func pickFile(title, initialDir string) (string, error) {
 	filter = append(filter, 0)
 
 	buf := make([]uint16, 1024)
-	owner, _, _ := pGetForegroundWindow.Call()
 	ofn := openFileName{
-		hwndOwner:   owner,
+		hwndOwner:   dialogOwner(),
 		lpstrFilter: &filter[0],
 		lpstrFile:   &buf[0],
 		nMaxFile:    uint32(len(buf)),
@@ -220,6 +220,46 @@ func pickFile(title, initialDir string) (string, error) {
 		return "", nil
 	}
 	return syscall.UTF16ToString(buf), nil
+}
+
+// 「名前を付けて保存」ダイアログ。キャンセル時は空文字
+func pickSaveFile(title, defName string) (string, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+
+	var filter []uint16
+	for _, s := range []string{"CSVファイル (*.csv)", "*.csv", "すべてのファイル (*.*)", "*.*"} {
+		filter = append(filter, utf16.Encode([]rune(s))...)
+		filter = append(filter, 0)
+	}
+	filter = append(filter, 0)
+
+	buf := make([]uint16, 1024)
+	copy(buf, utf16.Encode([]rune(defName)))
+	ofn := openFileName{
+		hwndOwner:   dialogOwner(),
+		lpstrFilter: &filter[0],
+		lpstrFile:   &buf[0],
+		nMaxFile:    uint32(len(buf)),
+		lpstrTitle:  u16ptr(title),
+		lpstrDefExt: u16ptr("csv"),
+		flags:       0x00080000 | 0x00000800 | 0x00000008 | 0x00000004 | 0x00000002, // EXPLORER|PATHMUSTEXIST|NOCHANGEDIR|HIDEREADONLY|OVERWRITEPROMPT
+	}
+	ofn.lStructSize = uint32(unsafe.Sizeof(ofn))
+	r, _, _ := pGetSaveFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
+	if r == 0 {
+		return "", nil
+	}
+	return syscall.UTF16ToString(buf), nil
+}
+
+// ダイアログの親ウィンドウ。アプリのウィンドウがあればそれ、無ければ手前のウィンドウ
+func dialogOwner() uintptr {
+	if mainHwnd != 0 {
+		return mainHwnd
+	}
+	h, _, _ := pGetForegroundWindow.Call()
+	return h
 }
 
 type browseInfo struct {
@@ -241,9 +281,8 @@ func pickFolder(title string) (string, error) {
 	defer pCoUninitialize.Call()
 
 	disp := make([]uint16, 260)
-	owner, _, _ := pGetForegroundWindow.Call()
 	bi := browseInfo{
-		hwndOwner:      owner,
+		hwndOwner:      dialogOwner(),
 		pszDisplayName: &disp[0],
 		lpszTitle:      u16ptr(title),
 		ulFlags:        0x0001 | 0x0010 | 0x0040, // RETURNONLYFSDIRS | EDITBOX | NEWDIALOGSTYLE
@@ -274,8 +313,6 @@ func fatalBox(msg string) {
 	pMessageBoxW.Call(0, uintptr(unsafe.Pointer(u16ptr(msg))), uintptr(unsafe.Pointer(u16ptr(appName))), 0x10)
 }
 
-// ---- 画面（Edge/Chromeのアプリウィンドウ）----
-
 func envDirs(keys ...string) []string {
 	var out []string
 	for _, k := range keys {
@@ -284,38 +321,6 @@ func envDirs(keys ...string) []string {
 		}
 	}
 	return out
-}
-
-func findBrowser() string {
-	roots := envDirs("ProgramFiles(x86)", "ProgramFiles", "ProgramW6432", "LocalAppData")
-	for _, rel := range []string{`Microsoft\Edge\Application\msedge.exe`, `Google\Chrome\Application\chrome.exe`} {
-		for _, r := range roots {
-			p := filepath.Join(r, rel)
-			if exists(p) {
-				return p
-			}
-		}
-	}
-	return ""
-}
-
-// アプリ画面を開く。Edge(無ければChrome)のアプリモードで枠だけのウィンドウとして表示する
-func openAppWindow(url string) error {
-	if b := findBrowser(); b != "" {
-		args := []string{"--app=" + url, "--window-size=1600,960", "--no-first-run", "--no-default-browser-check"}
-		// 普段使いのブラウザと混ざらないよう専用のプロファイルで起動する
-		if base := os.Getenv("LocalAppData"); base != "" {
-			dir := filepath.Join(base, "NWLogTT", "ui")
-			if os.MkdirAll(dir, 0o755) == nil {
-				args = append(args, "--user-data-dir="+dir)
-			}
-		}
-		if err := exec.Command(b, args...).Start(); err == nil {
-			return nil
-		}
-	}
-	// どちらも無ければ既定のブラウザで開く
-	return openPath(url)
 }
 
 // ---- Tera Termの検出 ----

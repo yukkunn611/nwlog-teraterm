@@ -33,7 +33,6 @@ func pickFile(title, initialDir string) (string, error) {
 func pickFolder(title string) (string, error) { return "", errors.New("未対応のOSです") }
 func openPath(path string) error              { return nil }
 func fatalBox(msg string)                     { println(msg) }
-func openAppWindow(url string) error          { println("UI:", url); return nil }
 
 type ttCandidate struct {
 	Path    string `json:"path"`

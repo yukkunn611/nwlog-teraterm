@@ -53,7 +53,7 @@ DOCS.disclaimer = `
 
 <h3>通信とプライバシー</h3>
 <ul>
-<li>本ソフトウェアの画面は、このPCの中（127.0.0.1）だけで動作し、外部からは接続できません。</li>
+<li>本ソフトウェアの画面はアプリ自身のウィンドウの中で表示され、外部からの接続を受け付ける機能はありません。</li>
 <li>外部への通信は、更新の確認と更新ファイルのダウンロードのために GitHub（api.github.com / github.com）へアクセスする場合のみです。ホストリスト・認証情報・ログなどを外部へ送信することはありません。</li>
 <li>更新の確認は、詳細設定の「起動時に新しいバージョンを確認する」をOFFにすると止められます。</li>
 </ul>
@@ -86,7 +86,59 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.</pre>
-<p class="note">本ソフトウェアは Go の標準ライブラリ（BSD-3-Clause License, Copyright The Go Authors）を使用しています。</p>
+<h3>使用しているソフトウェア</h3>
+<p class="note">本ソフトウェアは次のソフトウェアを使用しています（一部を改変して同梱）。</p>
+<p class="note"><b>go-webview2</b>（https://github.com/wailsapp/go-webview2）</p>
+<pre class="license">MIT License
+
+Copyright (c) 2020 John Chadwick
+Some portions Copyright (c) 2017 Serge Zaitsev
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.</pre>
+<p class="note"><b>Go 標準ライブラリ / golang.org/x/sys</b>（https://go.dev/）</p>
+<pre class="license">Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre>
 `;
 
 // ---------------- 使い方 ----------------
@@ -105,8 +157,9 @@ DOCS.help = [
 <ul>
 <li>「NWログ取得マクロ（TeraTerm）.exe」をダブルクリックするだけです（インストール不要）。</li>
 <li>初回は「WindowsによってPCが保護されました」と出ることがあります。<b>「詳細情報」→「実行」</b>で起動できます（署名のないEXEのため）。</li>
-<li>画面は Microsoft Edge（無ければ Chrome）の枠だけのウィンドウで表示されます。通信はこのPCの中（127.0.0.1）だけです。</li>
-<li>ウィンドウを閉じるとアプリも数秒で終了します。</li>
+<li>画面はアプリのウィンドウの中に、Windows標準の部品「Microsoft Edge WebView2」で表示します（Windows 10/11には標準で入っています。入っていないPCでは、起動時に入手先を案内します）。</li>
+<li>ウィンドウを閉じるとアプリも終了します。取得中に閉じようとしたときは確認が出ます。</li>
+<li>ウィンドウの位置と大きさは次回の起動時に引き継ぎます。</li>
 </ul>
 <h4>最初に1回だけ行う設定</h4>
 <ol>
